@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <title>Cashmate Mini App</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    
+    <script async="async" data-cfasync="false" src="//tg-sdk.monetag.com/js/sdk.js" data-zone-id="YOUR_MONETAG_ZONE_ID"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/10.9.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.9.0/firebase-database-compat.js"></script>
+    
+    <style>
+        /* CSS for Telegram Mini App Theme (সংক্ষিপ্ত) */
+        body { font-family: sans-serif; text-align: center; padding: 20px; background-color: var(--tg-theme-bg-color); color: var(--tg-theme-text-color); margin: 0; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+        .container { max-width: 600px; margin: 0 auto; }
+        h2 { border-bottom: 2px solid var(--tg-theme-link-color, #007bff); padding-bottom: 10px; margin-top: 30px; }
+        .balance-box { background-color: var(--tg-theme-secondary-bg-color, #e9ecef); padding: 15px; border-radius: 8px; margin-bottom: 20px; }
+        .card { background-color: var(--tg-theme-secondary-bg-color, #ffffff); padding: 15px; border-radius: 8px; margin-top: 15px; text-align: left; }
+        .main-button, .action-button { background-color: var(--tg-theme-button-color, #0088cc); color: var(--tg-theme-button-text-color, #ffffff); padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer; margin: 5px; }
+        .wallet-input, .number-input { width: calc(100% - 22px); padding: 10px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+        .error { color: red; margin-top: 10px; }
+        #main-content { display: none; }
+        #admin-panel { display: none; text-align: left; padding: 20px; }
+        #gate-screen { padding-top: 100px; }
+        #user-referral-link-display { display: block; margin: 10px 0; padding: 10px; border: 1px dashed var(--tg-theme-text-color); word-wrap: break-word; }
+        .admin-card { background-color: var(--tg-theme-secondary-bg-color); padding: 15px; border-radius: 8px; margin-bottom: 10px; }
+        .withdraw-list, .user-list { list-style: none; padding: 0; }
+        .withdraw-list li, .user-list li { border-bottom: 1px solid #ccc; padding: 10px 0; margin-bottom: 5px; font-size: 14px; }
+        .action-btn { margin-left: 10px; padding: 5px 10px; font-size: 12px; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        
+        <div id="gate-screen">
+            <h2>অ্যাপটি ব্যবহার করার আগে</h2>
+            <p>এই অ্যাপটি ব্যবহার করার জন্য আপনাকে আমাদের টেলিগ্রাম চ্যানেলে যুক্ত হতে হবে।</p>
+            <a href="https://t.me/cashmate66" target="_blank">
+                <button class="main-button">চ্যানেলে যুক্ত হন</button>
+            </a>
+            <p style="margin-top: 20px;">যুক্ত হওয়ার পর আবার অ্যাপটি খুলুন বা **"প্রবেশ করুন"** বাটনে ক্লিক করুন।</p>
+            <button class="action-button" onclick="checkSubscriptionStatus()">প্রবেশ করুন</button>
+            <p style="margin-top: 20px;"><a href="#" onclick="showAdminLogin(event)">অ্যাডমিন লগইন</a></p>
+            <p class="error" id="subscription-status"></p>
+        </div>
+
+        <div id="admin-login-screen" style="display: none; padding-top: 50px;">
+            <h2>অ্যাডমিন প্যানেল প্রবেশ</h2>
+            <input type="password" id="admin-password" class="wallet-input" placeholder="পাসওয়ার্ড দিন">
+            <button class="main-button" onclick="attemptAdminLogin()">প্রবেশ করুন</button>
+            <p class="error" id="admin-login-error"></p>
+            <p style="margin-top: 20px;"><a href="#" onclick="hideAdminLogin(event)">ইউজার প্যানেলে ফিরে যান</a></p>
+        </div>
+
+        <div id="main-content">
+            <div class="balance-box">
+                <p>বর্তমান ব্যালেন্স:</p>
+                <h1 id="current-balance">৳ 0.00</h1>
+                <p id="referral-info">রেফারেল প্রয়োজন: <span id="ref-needed">23</span> টি</p>
+            </div>
+            
+            <button class="action-button" id="viewAdBtn" onclick="showAdFunction()">বিজ্ঞাপন দেখুন (৳6)</button>
+            
+            <h2>উইথড্র করুন</h2>
+            <div class="card">
+                <p>নূন্যতম উইথড্র: ৳500 | সর্বোচ্চ উইথড্র: ৳1000</p>
+                <input type="number" id="withdraw-amount" class="wallet-input" placeholder="উইথড্র পরিমাণ (৳)">
+                <p class="error" id="withdraw-error"></p>
+                <button class="action-button" onclick="requestWithdrawal()">উইথড্র রিকুয়েস্ট করুন</button>
+            </div>
+
+            <h2>পেমেন্ট ওয়ালেট সেটআপ</h2>
+            <div class="card">
+                <p>আপনার পেমেন্ট মাধ্যম সেট করুন (বিকাশ/নগদ):</p>
+                <select id="payment-method" class="wallet-input">
+                    <option value="none">পেমেন্ট মাধ্যম নির্বাচন করুন</option>
+                    <option value="bkash">বিকাশ</option>
+                    <option value="nagad">নগদ</option>
+                </select>
+                <input type="number" id="wallet-number" class="number-input" placeholder="১১-ডিজিটের মোবাইল নাম্বার (শুরুতে 0 সহ)" maxlength="11">
+                <button class="action-button" onclick="saveWallet()">ওয়ালেট সেভ করুন</button>
+                <p id="wallet-status" style="margin-top: 10px; color: green;"></p>
+            </div>
+
+            <h2>রেফারেল স্ট্যাটাস</h2>
+            <div class="card">
+                <p>আপনার রেফারেল কোড: <span id="user-referral-code">Loading...</span></p>
+                <p>আপনার রেফারেল লিংক:</p>
+                <span id="user-referral-link-display">Loading...</span>
+                <button class="action-button" onclick="copyReferralLink()">লিংক কপি করুন</button>
+                <p>বর্তমান রেফারেল: <span id="current-referrals">0</span> টি</p>
+                <p>উইথড্র করার জন্য প্রয়োজনীয় রেফারেল: <span style="font-weight: bold;">23 টি</span></p>
+                <p>প্রতি রেফারেলের জন্য পাবেন: <span style="font-weight: bold;">৳24</span> (উইথড্রলের সময়)</p>
+            </div>
+        </div>
+        
+        <div id="admin-panel">
+            <h1>🛡️ অ্যাডমিন ড্যাশবোর্ড</h1>
+            <button class="action-button" onclick="loadWithdrawals()">উইথড্র রিকুয়েস্ট রিফ্রেশ করুন</button>
+            
+            <h2>উইথড্র রিকোয়েস্টসমূহ</h2>
+            <div class="admin-card">
+                <ul id="withdrawal-requests" class="withdraw-list">
+                    <li>কোনো রিকোয়েস্ট নেই।</li>
+                </ul>
+            </div>
+            
+            <h2>ইউজার কাস্টমাইজেশন</h2>
+            <div class="admin-card">
+                <input type="number" id="target-user-id" class="wallet-input" placeholder="ইউজার Telegram ID">
+                <input type="number" id="new-balance" class="wallet-input" placeholder="নতুন ব্যালেন্স (৳)">
+                <input type="number" id="new-referrals" class="wallet-input" placeholder="নতুন রেফারেল সংখ্যা">
+                <button class="action-button" onclick="customizeUserAccount()">অ্যাকাউন্ট আপডেট করুন</button>
+                <p class="error" id="customize-status"></p>
+                <hr>
+                <p>সকল ইউজার (সর্বাধিক ১০০ জন):</p>
+                <button class="action-button" onclick="loadAllUsers()">সকল ইউজার লোড করুন</button>
+                <ul id="all-users-list" class="user-list">
+                    <li>ইউজার লিস্ট লোড করা হয়নি।</li>
+                </ul>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // ======================================================
+        // FIREBASE INITIALIZATION (Compat version for GitHub)
+        // ======================================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyCQiJMQrW-nxbF10TcPzyKnsVoqW4QKnJg",
+            authDomain: "cash-mate-3dccc.firebaseapp.com",
+            projectId: "cash-mate-3dccc",
+            databaseURL: "https://cash-mate-3dccc-default-rtdb.asia-southeast1.firebasedatabase.app",
+            storageBucket: "cash-mate-3dccc.firebasestorage.app",
+            messagingSenderId: "927592872113",
+            appId: "1:927592872113:web:ad6d90632d2b7585c20a90",
+            measurementId: "G-C4JNW950XL"
+        };
+
+        const app = firebase.initializeApp(firebaseConfig);
+        const database = firebase.database(app); 
+        
+        // Firebase Compat API Shorthands (for readability)
+        const dbRefFunc = database.ref.bind(database);
+        
+        // ======================================================
+        // অ্যাডমিন এবং অ্যাপ কনফিগারেশন
+        // ======================================================
+        const CHANNEL_LINK = "https://t.me/cashmate66"; 
+        const YOUR_BOT_USERNAME = "Cashmate";
+        
+        // **আপনার শর্ত অনুযায়ী অ্যাডমিন সেটিংস**
+        const ADMIN_PASSWORD = "Nokia123456";
+        const ADMIN_TELEGRAM_ID = "7156752824"; 
+
+        const MIN_REFERRALS_FOR_WITHDRAW = 23;
+        const EARN_PER_AD = 6; 
+        const MIN_WITHDRAW = 500; 
+        const MAX_WITHDRAW = 1000; 
+
+        let tgUserId = null; 
+        let dbRef = null; 
+        let userData = { balance: 0, referrals: 0, wallet: { method: '', number: '' } };
+
+        // ======================================================
+        // অ্যাডমিন প্যানেল লজিক (Global Functions)
+        // ======================================================
+        window.showAdminLogin = function(e) {
+            e.preventDefault();
+            document.getElementById('gate-screen').style.display = 'none';
+            document.getElementById('admin-login-screen').style.display = 'block';
+        }
+
+        window.hideAdminLogin = function(e) {
+            e.preventDefault();
+            document.getElementById('admin-login-screen').style.display = 'none';
+            document.getElementById('gate-screen').style.display = 'block';
+        }
+
+        window.attemptAdminLogin = function() {
+            const password = document.getElementById('admin-password').value;
+            const errorBox = document.getElementById('admin-login-error');
+            errorBox.textContent = '';
+            
+            if (password !== ADMIN_PASSWORD) {
+                errorBox.textContent = 'পাসওয়ার্ড ভুল।';
+                return;
+            }
+            
+            if (tgUserId !== ADMIN_TELEGRAM_ID) {
+                errorBox.textContent = `পাসওয়ার্ড সঠিক হলেও আপনি এই প্যানেলের অ্যাডমিন নন। শুধুমাত্র ${ADMIN_TELEGRAM_ID} ID দ্বারা প্রবেশ করা যাবে।`;
+                return;
+            }
+            
+            document.getElementById('admin-login-screen').style.display = 'none';
+            document.getElementById('admin-panel').style.display = 'block';
+            Telegram.WebApp.showAlert('অ্যাডমিন প্যানেলে স্বাগতম!');
+            loadWithdrawals(); 
+        }
+        
+        window.loadWithdrawals = function() {
+            const listElement = document.getElementById('withdrawal-requests');
+            listElement.innerHTML = '<li>রিকোয়েস্ট লোড হচ্ছে...</li>';
+            
+            const withdrawRef = dbRefFunc('withdrawals');
+            withdrawRef.once('value').then((snapshot) => {
+                const requests = snapshot.val();
+                listElement.innerHTML = ''; 
+                if (!requests) {
+                    listElement.innerHTML = '<li>এই মুহূর্তে কোনো উইথড্র রিকোয়েস্ট নেই।</li>';
+                    return;
+                }
+                
+                Object.keys(requests).reverse().forEach(key => {
+                    const req = requests[key];
+                    if (req.status !== 'Pending') return;
+
+                    const listItem = document.createElement('li');
+                    listItem.innerHTML = `
+                        <strong>ID: ${req.userId}</strong> | ৳${req.amount} (${req.wallet.method})<br>
+                        Number: ${req.wallet.number} | Time: ${new Date(req.timestamp).toLocaleString('bn-BD')}
+                        <button class="action-btn" onclick="processWithdraw('${key}', 'Paid')">Paid Mark করুন</button>
+                        <button class="action-btn" onclick="processWithdraw('${key}', 'Cancelled')">বাতিল করুন</button>
+                    `;
+                    listElement.appendChild(listItem);
+                });
+                if (listElement.childElementCount === 0) {
+                     listElement.innerHTML = '<li>এই মুহূর্তে কোনো Pending রিকোয়েস্ট নেই।</li>';
+                }
+            }).catch(e => {
+                listElement.innerHTML = `<li>ডেটা লোড করতে ব্যর্থ: ${e.message}</li>`;
+            });
+        }
+        
+        window.processWithdraw = function(key, newStatus) {
+            const withdrawRef = dbRefFunc('withdrawals/' + key);
+            withdrawRef.update({ status: newStatus, processedAt: new Date().toISOString() })
+                .then(() => {
+                    Telegram.WebApp.showAlert(`রিকোয়েস্ট ${key} কে ${newStatus} হিসেবে মার্ক করা হয়েছে।`);
+                    loadWithdrawals(); 
+                })
+                .catch(e => Telegram.WebApp.showAlert('আপডেট করতে ব্যর্থ: ' + e.message));
+        }
+
+        window.loadAllUsers = function() {
+            const listElement = document.getElementById('all-users-list');
+            listElement.innerHTML = '<li>সকল ইউজার লোড হচ্ছে...</li>';
+            
+            const usersRef = dbRefFunc('users');
+            const usersQuery = usersRef.limitToFirst(100); 
+            
+            usersQuery.once('value').then((snapshot) => {
+                const users = snapshot.val();
+                listElement.innerHTML = '';
+                if (!users) {
+                    listElement.innerHTML = '<li>কোনো ইউজার পাওয়া যায়নি।</li>';
+                    return;
+                }
+                
+                Object.keys(users).forEach(userId => {
+                    const user = users[userId];
+                    const listItem = document.createElement('li');
+                    listItem.innerHTML = `
+                        <strong>ID: ${userId}</strong> | Bal: ৳${user.balance.toFixed(2)} | Ref: ${user.referrals}
+                    `;
+                    listElement.appendChild(listItem);
+                });
+            }).catch(e => Telegram.WebApp.showAlert('ইউজার লোড করতে ব্যর্থ: রুলস চেক করুন।'));
+        }
+        
+        window.customizeUserAccount = function() {
+            const targetId = document.getElementById('target-user-id').value.trim();
+            const newBal = parseFloat(document.getElementById('new-balance').value);
+            const newRefs = parseInt(document.getElementById('new-referrals').value);
+            const statusBox = document.getElementById('customize-status');
+            statusBox.textContent = '';
+
+            if (!targetId || (isNaN(newBal) && isNaN(newRefs))) {
+                statusBox.textContent = 'ইউজার আইডি এবং অন্তত একটি ভ্যালু (ব্যালেন্স বা রেফারেল) পূরণ করুন।';
+                return;
+            }
+
+            const updateData = {};
+            if (!isNaN(newBal)) updateData.balance = newBal;
+            if (!isNaN(newRefs)) updateData.referrals = newRefs;
+
+            const targetUserRef = dbRefFunc('users/' + targetId);
+            targetUserRef.update(updateData)
+                .then(() => {
+                    statusBox.textContent = `ইউজার ${targetId}-এর অ্যাকাউন্ট সফলভাবে আপডেট করা হয়েছে!`;
+                    statusBox.style.color = 'green';
+                    loadAllUsers(); 
+                })
+                .catch(e => {
+                    statusBox.textContent = 'আপডেট ব্যর্থ: রুলস চেক করুন। ' + e.message;
+                    statusBox.style.color = 'red';
+                });
+        }
+        
+        // ======================================================
+        // ইউজার প্যানেল লজিক (Global Functions)
+        // ======================================================
+
+        function initializeFirebase() {
+            if (!tgUserId) return; 
+            
+            dbRef = dbRefFunc('users/' + tgUserId);
+            // Firebase Compat API for real-time data
+            dbRef.on('value', (snapshot) => { 
+                const data = snapshot.val();
+                if (data) {
+                    userData = {
+                        balance: data.balance || 0,
+                        referrals: data.referrals || 0,
+                        wallet: data.wallet || { method: '', number: '' }
+                    };
+                }
+                updateUI();
+            });
+        }
+        
+        function saveUserData() {
+            if (dbRef) {
+                dbRef.update(userData)
+                    .then(() => console.log("Data saved successfully"))
+                    .catch((error) => console.error("Data save failed:", error));
+            }
+        }
+        
+        window.generateReferralLink = function() { return `https://t.me/${YOUR_BOT_USERNAME}?start=${tgUserId}`; }
+        
+        window.copyReferralLink = function() { 
+            const link = generateReferralLink();
+            if (navigator.clipboard) {
+                navigator.clipboard.writeText(link).then(() => {
+                    Telegram.WebApp.showAlert("রেফারেল লিংক কপি করা হয়েছে!");
+                }).catch(err => {
+                    Telegram.WebApp.showAlert("কপি করতে ব্যর্থ: " + err);
+                });
+            } else {
+                Telegram.WebApp.showAlert("আপনার ডিভাইস কপি ফাংশন সাপোর্ট করে না।");
+            }
+        }
+
+        function updateUI() {
+            document.getElementById('current-balance').textContent = `৳ ${userData.balance.toFixed(2)}`;
+            document.getElementById('current-referrals').textContent = userData.referrals;
+            
+            const remainingRefs = Math.max(0, MIN_REFERRALS_FOR_WITHDRAW - userData.referrals);
+            document.getElementById('ref-needed').textContent = remainingRefs;
+            
+            document.getElementById('wallet-status').textContent = userData.wallet.number 
+                ? `${userData.wallet.method} ওয়ালেট সেভ করা হয়েছে: ${userData.wallet.number}` 
+                : 'ওয়ালেট সেভ করা নেই।';
+            
+            document.getElementById('user-referral-link-display').textContent = generateReferralLink();
+        }
+        
+        window.showAdFunction = function() { 
+             userData.balance += EARN_PER_AD;
+             saveUserData();
+             Telegram.WebApp.showAlert(`৳${EARN_PER_AD} আপনার অ্যাকাউন্টে যোগ করা হয়েছে!`);
+        }
+
+        window.saveWallet = function() {
+            const method = document.getElementById('payment-method').value;
+            const number = document.getElementById('wallet-number').value.trim();
+            const statusBox = document.getElementById('wallet-status');
+
+            if (number.length !== 11 || !number.startsWith('0') || isNaN(number)) {
+                 statusBox.textContent = 'নাম্বারটি ১১-ডিজিটের হতে হবে এবং 0 দিয়ে শুরু হতে হবে।';
+                 statusBox.style.color = 'red';
+                 return;
+            }
+
+            userData.wallet.method = method; 
+            userData.wallet.number = number;
+            saveUserData(); 
+            
+            statusBox.textContent = `${method} ওয়ালেট সেভ করা হয়েছে: ${number}`;
+            statusBox.style.color = 'green';
+        }
+
+        window.requestWithdrawal = function() {
+            const amount = parseFloat(document.getElementById('withdraw-amount').value);
+            const errorBox = document.getElementById('withdraw-error');
+            errorBox.textContent = '';
+            
+            if (!userData.wallet.number) { errorBox.textContent = 'ওয়ালেট সেটআপ করুন।'; return; }
+            if (userData.referrals < MIN_REFERRALS_FOR_WITHDRAW) { errorBox.textContent = `উইথড্র করতে ${MIN_REFERRALS_FOR_WITHDRAW} টি রেফারেল প্রয়োজন।`; return; }
+            if (amount > userData.balance) { errorBox.textContent = 'পর্যাপ্ত ব্যালেন্স নেই।'; return; }
+            if (amount < MIN_WITHDRAW || amount > MAX_WITHDRAW) { errorBox.textContent = `৳${MIN_WITHDRAW} থেকে ৳${MAX_WITHDRAW}-এর মধ্যে হতে হবে।`; return; }
+
+            userData.balance -= amount;
+            saveUserData(); 
+
+            const withdrawalData = {
+                userId: tgUserId,
+                amount: amount,
+                wallet: userData.wallet,
+                timestamp: new Date().toISOString(),
+                status: 'Pending'
+            };
+            const withdrawRef = dbRefFunc('withdrawals/' + Date.now());
+            withdrawRef.set(withdrawalData); 
+
+            Telegram.WebApp.showAlert(`৳${amount} উইথড্র রিকুয়েস্ট সফল হয়েছে! এটি প্রসেস করা হবে।`);
+        }
+        
+        // ** প্রবেশ করার মূল ফাংশন (ফিক্সড) **
+        window.checkSubscriptionStatus = function() {
+            // ১. গেট স্ক্রিন হাইড করা
+            document.getElementById('gate-screen').style.display = 'none';
+
+            // ২. Telegram ID নিশ্চিত করা 
+            if (window.Telegram && Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.user) {
+                tgUserId = Telegram.WebApp.initDataUnsafe.user.id.toString(); 
+                document.getElementById('user-referral-code').textContent = tgUserId;
+
+                // ৩. যদি ইউজার অ্যাডমিন হয়, তবে অ্যাডমিন লগইন স্ক্রিন দেখাও
+                if (tgUserId === ADMIN_TELEGRAM_ID) {
+                    document.getElementById('admin-login-screen').style.display = 'block';
+                    return; 
+                }
+            } else {
+                // Telegram ID না পেলে এবং অ্যাডমিন না হলে
+                console.warn("Telegram environment not fully loaded.");
+            }
+            
+            // ৪. অন্য সব ইউজারদের জন্য মেইন কন্টেন্ট দেখাও
+            document.getElementById('main-content').style.display = 'block';
+            updateUI();
+            initializeFirebase(); // ডেটা লোড করা শুরু কর
+        }
+        
+        // অ্যাপ লোডের প্রাথমিক লজিক
+        if (window.Telegram && window.Telegram.WebApp) {
+            Telegram.WebApp.ready();
+            
+            if (Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.user) {
+                tgUserId = Telegram.WebApp.initDataUnsafe.user.id.toString();
+            }
+
+            document.getElementById('gate-screen').style.display = 'block';
+            document.getElementById('main-content').style.display = 'none';
+        } else {
+            // যদি Telegram environment না থাকে
+            checkSubscriptionStatus();
+        }
+    </script>
+</body>
+</html>
